@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fffbe8">
+  <title>Medicinas en Familia</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="tope"><span class="logo">Medicinas en Familia</span></div>
+  <svg class="ola" viewBox="0 0 400 20" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 10 Q25 -2 50 10 T100 10 T150 10 T200 10 T250 10 T300 10 T350 10 T400 10"/>
+  </svg>
+
+  <header>
+    <div><p id="subtitulo"></p><h1 id="titulo"></h1></div>
+    <div id="insignia" class="insignia"><span>0%</span></div>
+  </header>
+
+  <div id="semana"></div>
+  <nav id="perfiles" aria-label="Perfiles"></nav>
+  <section id="avisos"></section>
+  <main id="lista"></main>
+
+  <!-- Barra inferior flotante: 2 pestañas + botón "+" central + 2 pestañas -->
+  <nav id="tabs">
+    <button data-tab="hoy"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg><span>Hoy</span></button>
+    <button data-tab="medicinas"><svg viewBox="0 0 24 24"><g transform="rotate(-35 12 12)"><rect x="3" y="8.5" width="18" height="7" rx="3.5"/><path d="M12 8.5v7"/></g></svg><span>Medicinas</span></button>
+    <span class="hueco"></span>
+    <button data-tab="perfiles"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 13.7c2.8 0 4.5 1.8 4.5 4.3"/></svg><span>Perfiles</span></button>
+    <button data-tab="ajustes"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Ajustes</span></button>
+    <button id="agregar" aria-label="Agregar">+</button>
+  </nav>
+
+  <!-- Acciones de una toma (luego será la pantalla de alarma) -->
+  <div id="fondo" hidden></div>
+  <section id="hoja" hidden>
+    <h2 id="hoja-nombre"></h2><p id="hoja-detalle"></p>
+    <button class="grande verde" data-accion="tomada">✔ Tomada</button>
+    <button class="grande azul" data-accion="posponer">⏰ Posponer 10 min</button>
+    <button class="grande gris" data-accion="omitida">✖ Omitir</button>
+  </section>
+
+  <!-- Formularios (medicina / perfil) -->
+  <section id="form" hidden></section>
+
+  <script src="app.js"></script>
+</body>
+</html>
