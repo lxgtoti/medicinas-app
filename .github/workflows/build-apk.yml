@@ -1,0 +1,84 @@
+# Compila el APK en la nube cada vez que subes cambios a "main".
+# Descarga: pestaña Actions > ejecución más reciente > Artifacts.
+# Si subes una etiqueta (ej. v0.1.0) también se publica en "Releases".
+name: Compilar APK
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Primero reviso que los archivos estén bien puestos. Si falta algo, aquí mismo
+      # sale un mensaje clarito en rojo diciendo cuál es (así no hay que adivinar).
+      - name: Revisar archivos
+        run: |
+          falta=0
+          for f in www/index.html www/app.js www/styles.css package.json capacitor.config.json firma/debug.keystore; do
+            if [ ! -f "$f" ]; then echo "::error::FALTA el archivo $f (o tiene otro nombre, o está en otra carpeta)"; falta=1; fi
+          done
+          for f in index.html app.js styles.css MEDICINAS1.html estilomed.css; do
+            if [ -f "$f" ]; then echo "::warning::El archivo $f está suelto en la raíz. La app solo usa los de la carpeta www."; fi
+          done
+          echo "Así quedó el repositorio:"; ls -a; echo "--- www:"; ls -la www; echo "--- firma:"; ls -la firma
+          [ "$falta" = 0 ] || exit 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Instalar dependencias
+        run: npm install
+
+      # La carpeta android/ se genera aquí; no se guarda en el repositorio.
+      - name: Crear proyecto Android
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      # Permiso para "Tomar foto" desde el formulario de medicinas.
+      - name: Permiso de cámara
+        run: |
+          sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application#' android/app/src/main/AndroidManifest.xml
+
+      # Permisos para que las notificaciones lleguen a la hora exacta.
+      - name: Permisos de notificaciones
+        run: |
+          sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <application#' android/app/src/main/AndroidManifest.xml
+
+      # Siempre la MISMA firma: así cada APK nuevo se instala encima del anterior
+      # sin el error de "conflicto con un paquete". El archivo está en firma/debug.keystore
+      - name: Firma fija
+        run: |
+          mkdir -p ~/.android
+          cp firma/debug.keystore ~/.android/debug.keystore
+
+      - name: Compilar APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+
+      - name: Guardar APK como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: medicinas-familia-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publicar en Releases (solo con etiqueta)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: android/app/build/outputs/apk/debug/app-debug.apk
