@@ -23,7 +23,7 @@ jobs:
       - name: Revisar archivos
         run: |
           falta=0
-          for f in www/index.html www/app.js www/styles.css package.json capacitor.config.json firma/debug.keystore; do
+          for f in www/index.html www/app.js www/styles.css package.json capacitor.config.json firma/debug.keystore native/AlarmaPlugin.java native/MainActivity.java; do
             if [ ! -f "$f" ]; then echo "::error::FALTA el archivo $f (o tiene otro nombre, o está en otra carpeta)"; falta=1; fi
           done
           for f in index.html app.js styles.css MEDICINAS1.html estilomed.css; do
@@ -66,6 +66,19 @@ jobs:
         run: |
           mkdir -p ~/.android
           cp firma/debug.keystore ~/.android/debug.keystore
+
+      # Alarma tipo despertador: copio mi código nativo (carpeta native/) al proyecto Android
+      # y le agrego los permisos y componentes al AndroidManifest.xml
+      - name: Alarma nativa
+        run: |
+          cp native/*.java android/app/src/main/java/com/familia/medicinas/
+          python3 - << 'EOF'
+          m = 'android/app/src/main/AndroidManifest.xml'
+          t = open(m).read()
+          t = t.replace('<application', open('native/manifest-permisos.xml').read() + '    <application', 1)
+          t = t.replace('</application>', open('native/manifest-componentes.xml').read() + '    </application>', 1)
+          open(m, 'w').write(t)
+          EOF
 
       - name: Compilar APK
         working-directory: android
