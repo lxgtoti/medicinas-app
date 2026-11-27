@@ -54,3 +54,7 @@ Al editar los horarios de una medicina, lo ya confirmado hoy en un horario anter
 ## Arreglo (v0.5.1)
 - Los plugins de Capacitor (notificaciones, compartir, archivos) se buscan con `plugin(nombre)` en `app.js`, que prueba 3 formas porque la app no usa empaquetador.
 - Ajustes > *Revisar avisos* muestra el estado de permisos, plugin y avisos programados, y la guía de batería para Xiaomi.
+
+## v0.7
+- **Letra ajustable** (Ajustes > Tamaño de letra), **bienvenida** en el primer arranque, **horarios flexibles** (cada X días, días de la semana, atajo "cada N horas").
+- **Alarma despertador**: código nativo en `native/` (plugin `Alarma`). El workflow lo copia al proyecto Android y edita el manifest. Cada perfil elige Alarma o Notificación normal. La alarma se repite a los +5, +10 y +15 min si no se atiende.

@@ -50,17 +50,8 @@ const horaBonita = h => { const d = new Date(); d.setHours(...h.split(':').map(N
 // por primera vez de la app, eliminables
 // es lo que veo al abrir la app por primera vez: 2 perfiles y 2 medicinas de prueba. Los puedo borrar sin problema.
 function ejemplo() {
-  const perfiles = [
-    { id: 'yo', nombre: 'Yo', color: COLORES[0] },
-    { id: 'mama', nombre: 'Mamá', color: COLORES[1] },
-  ];
-  const ini = hoyStr();
-  // medicinas de prueba: 'horarios' son las horas en que se toma y 'dias' vacío significa que no tiene fecha de fin
-  const medicinas = [
-    { id: 'm1', perfilId: 'mama', nombre: 'Metformina', dosis: '850 mg · 1 tableta', instruccion: 'Con alimentos', horarios: ['08:00', '14:00'], inicio: ini, dias: '' },
-    { id: 'm2', perfilId: 'mama', nombre: 'Losartán', dosis: '50 mg · 1 tableta', instruccion: 'En ayunas', horarios: ['09:00'], inicio: ini, dias: '' },
-  ];
-  return { perfiles, medicinas, registro: {} };
+  // ahora (v0.7) la primera vez empiezo con UN perfil vacío y la pantalla de bienvenida me pregunta el nombre
+  return { perfiles: [{ id: 'yo', nombre: 'Yo', color: COLORES[0], aviso: 'alarma' }], medicinas: [], registro: {}, bienvenida: true };
 }
 // Lee lo que guardé la última vez en el teléfono. Si no hay nada (primera vez) o está dañado, empiezo con el ejemplo.
 // localStorage = la memoria del teléfono donde la app guarda cosas aunque la cierre.
@@ -94,11 +85,22 @@ let fechaVista = hoyStr(); // el día que estoy mirando en la pantalla Hoy (pued
 // me dice si una medicina toca en cierto día. Pregunta: ¿ya empezó (inicio)? y ¿todavía no termina (inicio + dias)?
 // se llama activaHoy pero sirve para cualquier fecha: la fecha va en la variable 'hoy'.
 function activaHoy(m, hoy) {
+  if (!tocaPorFrecuencia(m, hoy)) return false;  // primero reviso si ese día toca según su frecuencia
   if (m.inicio > hoy) return false;  // todavía no empieza: no toca
   if (!m.dias) return true;  // no tiene fecha de fin: siempre toca
   const fin = new Date(m.inicio + 'T00:00'); fin.setDate(fin.getDate() + Number(m.dias));  // calculo el día en que termina
   return hoy < fechaStr(fin);  // toca mientras no llegue el día final
 }
+// frecuencia: ademas de las horas, una medicina puede tocar todos los días, cada X días o solo ciertos días de la semana
+// m.frec = { tipo: 'diario' | 'cada' | 'semana', cada: 2, dias: [0..6] }  (0 = domingo). las medicinas viejas no tienen frec = diario
+function tocaPorFrecuencia(m, dia) {
+  const f = m.frec; if (!f || f.tipo === 'diario') return true;
+  const d = new Date(dia + 'T00:00');
+  if (f.tipo === 'cada') return Math.round((d - new Date(m.inicio + 'T00:00')) / 864e5) % f.cada === 0;  // cuento los días desde el inicio
+  return f.dias.includes(d.getDay());  // 'semana': toca si ese día de la semana está marcado
+}
+const textoFrec = m => { const f = m.frec; return !f || f.tipo === 'diario' ? 'todos los días' : f.tipo === 'cada' ? `cada ${f.cada} días` : [...f.dias].sort().map(i => ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][i]).join(', '); };  // el texto para mostrar la frecuencia
+
 // registro diaxdia
 // lo hago al abrir la app y cada vez que guardo algo. Así cada toma queda con una copia
 // del nombre y la dosis de ese momento, y el historial no se altera si luego edito o borro.
@@ -320,7 +322,7 @@ function vistaMedicinas() {
     el.className = 'gestion'; el.style.setProperty('--c', p.color);
     el.innerHTML = `${miniatura(m)}<span class="info"><div class="nombre">${esc(m.nombre)}</div>
       <div class="detalle">${esc([m.dosis, m.instruccion].filter(Boolean).join(' · '))}</div>
-      <div class="detalle">🕒 ${m.horarios.map(horaBonita).join(', ')} · ${esc(dur)}</div>${stock}</span>
+      <div class="detalle">🕒 ${m.horarios.map(horaBonita).join(', ')} · ${esc(textoFrec(m))} · ${esc(dur)}</div>${stock}</span>
       <span class="acciones"><button class="texto" data-ed>Editar</button>${tieneStock(m) ? '<button class="texto" data-res>Resurtir</button>' : ''}<button class="texto rojo" data-del>Eliminar</button></span>`;
     el.querySelector('[data-ed]').onclick = () => formMedicina(m.id);  // Editar abre el formulario con los datos de esa medicina
     el.querySelector('[data-del]').onclick = () => borrarMedicina(m.id);  // Eliminar la borra (antes pregunta si estoy segura)
@@ -369,7 +371,7 @@ function abrirHoja(t) {
   $('hoja').hidden = $('fondo').hidden = false;
 }
 // Cierra esa hoja.
-function cerrarHoja() { $('hoja').hidden = $('fondo').hidden = true; seleccionada = null; }
+function cerrarHoja() { $('hoja').hidden = $('fondo').hidden = true; seleccionada = null; plugin('Alarma')?.detener?.(); }
 $('fondo').onclick = cerrarHoja;  // tocar el fondo oscuro también cierra la hoja
 // Lo que pasa al tocar un botón de la hoja: anoto el resultado en mi diario y, si tomé, descuento existencias.
 $('hoja').onclick = e => {
@@ -404,7 +406,7 @@ function formMedicina(id) {
   // orig = la medicina que estoy editando (si es nueva, no existe)
   const orig = S.medicinas.find(x => x.id === id);
   // d = el borrador del formulario: copio los datos de orig (o pongo vacíos si es nueva) para no cambiar nada hasta tocar Guardar
-  const d = { foto: '', existencias: '', porToma: 1, ...(orig ? { ...orig, horarios: [...orig.horarios] }
+  const d = { foto: '', existencias: '', porToma: 1, frec: { tipo: 'diario', cada: 2, dias: [1, 2, 3, 4, 5, 6, 0] }, ...(orig ? { ...orig, horarios: [...orig.horarios] }
     : { perfilId, nombre: '', dosis: '', instruccion: '', horarios: ['08:00'], inicio: hoyStr(), dias: '' }) };
   const f = $('form');
   // leer copia lo que escribí en las casillas al borrador d. La uso antes de volver a dibujar el formulario para no perder lo escrito.
@@ -413,6 +415,8 @@ function formMedicina(id) {
     d.nombre = $('f-nombre').value; d.dosis = $('f-dosis').value; d.instruccion = $('f-instr').value;
     d.perfilId = $('f-perfil').value; d.inicio = $('f-inicio').value; d.dias = $('f-dias').value;
     d.existencias = $('f-exist').value; d.porToma = $('f-porToma').value;
+    const cb = [...f.querySelectorAll('.f-dia')];  // las casillas de los días de la semana (si están en pantalla)
+    d.frec = { tipo: $('f-frec').value, cada: Math.max(2, Number($('f-cada')?.value) || d.frec.cada), dias: cb.length ? cb.filter(c => c.checked).map(c => +c.value) : d.frec.dias };
     d.horarios = [...f.querySelectorAll('.f-hora')].map(i => i.value);
   };
   //12:02 odiolavidaquierodormir
@@ -433,6 +437,14 @@ function formMedicina(id) {
       <fieldset><legend>Horarios</legend>
         ${d.horarios.map((h, i) => `<div class="fila"><input type="time" class="f-hora" value="${h}"><button class="texto rojo" data-quitar="${i}">Quitar</button></div>`).join('')}
         <button class="texto" id="f-mas">+ Agregar horario</button></fieldset>
+      <label>¿Cada cuánto la tomo?<select id="f-frec">
+        <option value="diario" ${d.frec.tipo === 'diario' ? 'selected' : ''}>Todos los días</option>
+        <option value="cada" ${d.frec.tipo === 'cada' ? 'selected' : ''}>Cada cierto número de días</option>
+        <option value="semana" ${d.frec.tipo === 'semana' ? 'selected' : ''}>Solo ciertos días de la semana</option></select></label>
+      ${d.frec.tipo === 'cada' ? `<label>Tomarla cada cuántos días<input type="number" min="2" id="f-cada" value="${d.frec.cada}"></label>` : ''}
+      ${d.frec.tipo === 'semana' ? `<fieldset><legend>Días</legend><div class="dias-sem">${['D', 'L', 'M', 'X', 'J', 'V', 'S'].map((l, i) => `<label><input type="checkbox" class="f-dia" value="${i}" ${d.frec.dias.includes(i) ? 'checked' : ''}>${l}</label>`).join('')}</div></fieldset>` : ''}
+      <label>Atajo: horarios cada (horas) a partir del primero<input type="number" min="1" max="23" id="f-horas" placeholder="Ej. 8"></label>
+      <button class="texto" id="f-gen">Generar horarios</button>
       <label>Fecha de inicio<input type="date" id="f-inicio" value="${d.inicio}"></label>
       <label>Duración en días (déjalo vacío si no tiene fin)<input type="number" min="1" id="f-dias" value="${d.dias}" placeholder="Ej. 7"></label>
       <label>Existencias actuales, en unidades (vacío si no las controlas)<input type="number" min="0" id="f-exist" value="${d.existencias}" placeholder="Ej. 30"></label>
@@ -456,6 +468,13 @@ function formMedicina(id) {
     $('f-camara').onclick = () => elegirFoto(true);
     $('f-galeria').onclick = () => elegirFoto(false);
     if (d.foto) $('f-quitarfoto').onclick = () => { leer(); d.foto = ''; dibujar(); };
+    $('f-frec').onchange = () => { leer(); dibujar(); };  // si cambio el tipo de frecuencia, se redibuja con las casillas que toquen
+    $('f-gen').onclick = () => {  // atajo 'cada 8 horas': desde la primera hora voy sumando de 8 en 8 hasta completar el día
+      leer(); const paso = Number($('f-horas').value); if (!paso) return;
+      const ini = aMin(d.horarios[0] || '08:00'); d.horarios = [];
+      for (let x = 0; x < 1440; x += paso * 60) { const m = (ini + x) % 1440; d.horarios.push(`${dos(Math.floor(m / 60))}:${dos(m % 60)}`); }
+      dibujar();
+    };
     $('f-mas').onclick = () => { leer(); d.horarios.push('12:00'); dibujar(); };  // + Agregar horario: agrego una hora más (12:00) para que la cambie
     f.querySelectorAll('[data-quitar]').forEach(b => b.onclick = () => { leer(); d.horarios.splice(+b.dataset.quitar, 1); dibujar(); });  // Quitar: borra ese horario de la lista
     $('f-guardar').onclick = () => {
@@ -464,10 +483,11 @@ function formMedicina(id) {
       const error = t => { $('f-error').textContent = t; };
       if (!d.nombre.trim()) return error('Escribe el nombre de la medicina.');  // validaciones: si falta algo muestro el error y no guardo
       if (!hs.length) return error('Agrega al menos un horario.');
+      if (d.frec.tipo === 'semana' && !d.frec.dias.length) return error('Elige al menos un día de la semana.');
       // obj = la medicina ya terminada. Si estoy editando conservo su id; si es nueva le invento uno.
       const obj = { id: id || nuevoId(), perfilId: d.perfilId, nombre: d.nombre.trim(), dosis: d.dosis.trim(),
         instruccion: d.instruccion.trim(), horarios: hs, inicio: d.inicio || hoyStr(), dias: d.dias ? Number(d.dias) : '',
-        foto: d.foto, existencias: d.existencias === '' ? '' : Math.max(0, Number(d.existencias)), porToma: Math.max(1, Number(d.porToma) || 1), creada: orig?.creada || hoyStr() };
+        foto: d.foto, frec: d.frec, existencias: d.existencias === '' ? '' : Math.max(0, Number(d.existencias)), porToma: Math.max(1, Number(d.porToma) || 1), creada: orig?.creada || hoyStr() };
       if (id) S.medicinas = S.medicinas.map(x => x.id === id ? obj : x); else S.medicinas.push(obj);  // si edito, cambio la vieja por la nueva; si es nueva, la agrego a la lista
       perfilId = obj.perfilId; guardar(); cerrarForm(); pintar();  // me cambio a la persona de esa medicina, guardo, cierro y vuelvo a dibujar
     };
@@ -492,13 +512,14 @@ function borrarPerfil(id) {
 function formPerfil(id) {
   const orig = S.perfiles.find(x => x.id === id);
   // d = borrador del formulario; si el perfil es nuevo le doy un color que va rotando de la lista COLORES
-  const d = orig ? { ...orig } : { nombre: '', color: COLORES[S.perfiles.length % COLORES.length] };
+  const d = { aviso: 'alarma', ...(orig ? { ...orig } : { nombre: '', color: COLORES[S.perfiles.length % COLORES.length] }) };
   const f = $('form');
   const dibujar = () => {
     f.innerHTML = `
       <button class="texto" id="f-volver">← Volver</button>
       <h2>${id ? 'Editar perfil' : 'Nuevo perfil'}</h2>
       <label>Nombre<input id="f-nombre" value="${esc(d.nombre)}" placeholder="Ej. Papá"></label>
+      <label>Tipo de aviso<select id="f-aviso"><option value="alarma" ${d.aviso !== 'notificacion' ? 'selected' : ''}>⏰ Alarma (suena fuerte)</option><option value="notificacion" ${d.aviso === 'notificacion' ? 'selected' : ''}>🔔 Notificación normal</option></select></label>
       <fieldset><legend>Color</legend><div class="colores">
         ${COLORES.map(c => `<button data-color="${c}" style="--c:${c}" class="${c === d.color ? 'activo' : ''}" aria-label="Color"></button>`).join('')}
       </div></fieldset>
@@ -506,12 +527,12 @@ function formPerfil(id) {
       <button class="grande verde" id="f-guardar">Guardar</button>
       ${id ? '<button class="grande rojo" id="f-eliminar">Eliminar perfil</button>' : ''}`;
     $('f-volver').onclick = cerrarForm;
-    f.querySelectorAll('[data-color]').forEach(b => b.onclick = () => { d.nombre = $('f-nombre').value; d.color = b.dataset.color; dibujar(); });
+    f.querySelectorAll('[data-color]').forEach(b => b.onclick = () => { d.nombre = $('f-nombre').value; d.aviso = $('f-aviso').value; d.color = b.dataset.color; dibujar(); });
     $('f-guardar').onclick = () => {
-      d.nombre = $('f-nombre').value.trim();
+      d.nombre = $('f-nombre').value.trim(); d.aviso = $('f-aviso').value;
       if (!d.nombre) { $('f-error').textContent = 'Escribe un nombre.'; return; }
-      if (id) S.perfiles = S.perfiles.map(x => x.id === id ? { ...x, nombre: d.nombre, color: d.color } : x);
-      else { const n = { id: nuevoId(), nombre: d.nombre, color: d.color }; S.perfiles.push(n); perfilId = n.id; }  // perfil nuevo: le invento id, lo agrego a la lista y me cambio a él
+      if (id) S.perfiles = S.perfiles.map(x => x.id === id ? { ...x, nombre: d.nombre, color: d.color, aviso: d.aviso } : x);
+      else { const n = { id: nuevoId(), nombre: d.nombre, color: d.color, aviso: d.aviso }; S.perfiles.push(n); perfilId = n.id; }  // perfil nuevo: le invento id, lo agrego a la lista y me cambio a él
       guardar(); cerrarForm(); pintar();
     };
     if (id) $('f-eliminar').onclick = () => { if (borrarPerfil(id)) cerrarForm(); };
@@ -573,6 +594,8 @@ function importarRespaldo(file) {
 // respaldo, aviso de existencias y prueba de notificaciones.
 function vistaAjustes() {
   $('lista').innerHTML = `
+    <div class="bloque"><h3>🔠 Tamaño de letra</h3><p>Para leer más cómodo.</p>
+      <div class="fila">${Object.keys(LETRAS).map(k => `<button class="chip${(S.ajustes.letra || 'normal') === k ? ' activo' : ''}" data-letra="${k}">${{ normal: 'Normal', grande: 'Grande', enorme: 'Enorme' }[k]}</button>`).join('')}</div></div>
     <div class="bloque"><h3>💾 Respaldo</h3>
       <p>Guarda tus datos en un archivo y envíalo por WhatsApp, correo o Drive. Si cambias de teléfono o desinstalas la app, impórtalo para recuperar todo.</p>
       <button class="grande azul" id="exp">Exportar respaldo</button>
@@ -585,14 +608,21 @@ function vistaAjustes() {
       <button class="grande azul" id="prueba">Probar notificación (en 5 segundos)</button>
       <button class="grande gris" id="diag">Revisar avisos</button>
       <pre id="diag-out"></pre></div>
+    <div class="bloque"><h3>⏰ Alarma tipo despertador</h3>
+      <p>Suena fuerte y prende la pantalla aunque esté bloqueada. En Android 14 o más, activa «pantalla completa» en Permisos.</p>
+      <button class="grande azul" id="prueba-alarma">Probar alarma (en 10 segundos)</button>
+      <button class="grande gris" id="permisos-alarma">Permisos de alarma</button></div>
     <div class="bloque"><h3>🔋 Si tu teléfono es Xiaomi, Redmi o Poco</h3>
       <p>1) Ajustes > Aplicaciones > Administrar aplicaciones > Medicinas en Familia.</p>
       <p>2) Activa «Inicio automático».</p>
       <p>3) En «Ahorro de batería» elige «Sin restricciones».</p>
       <p>4) En «Notificaciones» permite todas, incluida «Mostrar en pantalla de bloqueo».</p>
       <p>5) En la pantalla de apps recientes, mantén presionada la app y toca el candado para que no se cierre sola.</p></div>`;
+  $('lista').querySelectorAll('[data-letra]').forEach(b => b.onclick = () => { S.ajustes.letra = b.dataset.letra; guardar(); aplicarLetra(); pintar(); });  // elegir el tamaño de letra
   $('exp').onclick = exportarRespaldo;
   $('prueba').onclick = probarNotificacion;
+  $('prueba-alarma').onclick = probarAlarma;  // prueba de la alarma
+  $('permisos-alarma').onclick = () => plugin('Alarma')?.ajustes?.();  // abre los permisos de android
   $('diag').onclick = diagnosticarAvisos;  // el botón revisar avisos
   $('imp').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.onchange = () => importarRespaldo(i.files[0]); i.click(); };  // importar: abro el selector de archivos y le paso el que elija a importarRespaldo
   $('aviso-dias').onchange = e => { S.ajustes.avisoDias = Math.max(1, Number(e.target.value) || 5); guardar(); pintarAvisos(); };  // al cambiar el número de días lo guardo y actualizo los avisos rojos
@@ -639,7 +669,7 @@ async function programarNotificaciones() {
     await LN.createChannel(CANAL);
     const pendientes = await LN.getPending();
     if (pendientes.notifications.length) await LN.cancel({ notifications: pendientes.notifications.map(n => ({ id: n.id })) });  // primero borro los avisos viejos para no repetirlos
-    const ahora = Date.now(), avisos = []; let id = 1;  // avisos = la lista nueva que voy armando; id = el número que necesita cada aviso
+    const ahora = Date.now(), avisos = [], alarmas = []; let id = 1;  // avisos = la lista nueva que voy armando; id = el número que necesita cada aviso
     for (let i = 0; i < DIAS_AVISO; i++) {  // por cada uno de los próximos días
       const dia = new Date(); dia.setDate(dia.getDate() + i);
       const fecha = fechaStr(dia);
@@ -650,11 +680,17 @@ async function programarNotificaciones() {
         if (r?.avisoEn > ahora) cuando = r.avisoEn;  // si la pospuse, el aviso es a la hora nueva
         if (cuando <= ahora) return;  // si esa hora ya pasó, no programo nada
         const perfil = S.perfiles.find(p => p.id === m.perfilId);
+        if (perfil?.aviso !== 'notificacion') {  // si el perfil usa alarma: va al plugin nativo, con 3 repeticiones (+5, +10 y +15 min) por si no la atiendo
+          [0, 5, 10, 15].forEach(min => alarmas.push({ id: alarmas.length + 1, cuando: cuando + min * 60000, clave: `${fecha}|${m.id}|${hora}`,
+            titulo: m.nombre, texto: [perfil?.nombre, m.dosis, m.instruccion].filter(Boolean).join(' · ') }));
+          return;
+        }
         avisos.push({ id: id++, channelId: CANAL.id, title: `💊 ${m.nombre}`,  // armo un aviso: título = nombre de la medicina, texto = persona · dosis · instrucciones
           body: [perfil?.nombre, m.dosis, m.instruccion].filter(Boolean).join(' · '),
           schedule: { at: new Date(cuando), allowWhileIdle: true } });
       }));
     }
+    await plugin('Alarma')?.programar({ alarmas });  // las alarmas (despertador) van al plugin nativo; si la lista va vacía, borra las viejas
     if (avisos.length) await LN.schedule({ notifications: avisos });  // le entrego todos los avisos juntos a Android para que suenen aunque cierre la app
   } catch (e) { ultimoErrorAvisos = String(e?.message || e); console.warn('No pude programar los avisos:', e); }
 }
@@ -670,6 +706,61 @@ async function probarNotificacion() {
       schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true } }] });
     alert('Listo. En unos 5 segundos debe llegar un aviso; puedes salir de la app para verlo.');
   } catch (e) { alert('No se pudo programar el aviso: ' + (e?.message || e)); }  // si algo truena, me dice qué fue
+}
+
+// letra ajustable: cambia el tamaño de TODO el texto. como casi todo se mide en rem (relativo a la página),
+// basta con cambiar el tamaño base de la página. se guarda en S.ajustes.letra
+const LETRAS = { normal: 16, grande: 19, enorme: 22 };
+function aplicarLetra() {
+  const px = LETRAS[S.ajustes.letra] || 16;
+  document.documentElement.style.fontSize = px + 'px';
+  document.documentElement.style.setProperty('--letra', (px + 1) + 'px');
+}
+
+// bienvenida: solo sale la primera vez (S.bienvenida). me pide el nombre y deja listo el primer perfil
+function bienvenida() {
+  const f = $('form'); let nombre = '', color = COLORES[0];
+  const dibujar = () => {
+    f.innerHTML = `<div style="text-align:center">${MASCOTA}</div><h2>¡Hola! 👋</h2>
+      <p>Vamos a crear el primer perfil: la persona que va a tomar las medicinas. Después puedo agregar más.</p>
+      <label>Nombre<input id="f-nombre" value="${esc(nombre)}" placeholder="Ej. Mamá"></label>
+      <fieldset><legend>Color</legend><div class="colores">${COLORES.map(c => `<button data-color="${c}" style="--c:${c}" class="${c === color ? 'activo' : ''}" aria-label="Color"></button>`).join('')}</div></fieldset>
+      <p class="error" id="f-error"></p><button class="grande verde" id="f-guardar">Empezar</button>`;
+    f.querySelectorAll('[data-color]').forEach(b => b.onclick = () => { nombre = $('f-nombre').value; color = b.dataset.color; dibujar(); });
+    $('f-guardar').onclick = () => {
+      nombre = $('f-nombre').value.trim();
+      if (!nombre) { $('f-error').textContent = 'Escribe un nombre.'; return; }
+      Object.assign(S.perfiles[0], { nombre, color }); delete S.bienvenida;  // ya no vuelve a salir
+      guardar(); cerrarForm(); pintar();
+    };
+  };
+  dibujar(); f.hidden = false;
+}
+
+// alarma despertador: la mayoría está en codigo nativo (carpeta native/). aqui solo reviso si suena una
+// y abro la hoja de Tomada / Posponer / Omitir de esa toma
+async function revisarAlarma() {
+  const A = plugin('Alarma'); if (!A) return;
+  try {
+    const r = await A.sonando(); if (!r?.sonando) return;
+    if (r.clave.startsWith('prueba')) { alert('¡La alarma funciona!'); A.detener(); return; }  // era la alarma de prueba
+    const fecha = r.clave.split('|')[0];
+    for (const p of S.perfiles) {
+      const t = tomasDelDia(p.id, fecha).find(x => x.k === r.clave);
+      if (t && t.estado === 'pendiente') { perfilId = p.id; tab = 'hoy'; fechaVista = fecha; pintar(); abrirHoja(t); return; }
+    }
+    A.detener();  // esa toma ya no está pendiente: la callo
+  } catch (e) { /* sin alarma */ }
+}
+
+// boton de ajustes: alarma de prueba en 10 segundos (bloquea la pantalla pa ver si prende sola)
+async function probarAlarma() {
+  const A = plugin('Alarma');
+  if (!A) return alert('No encuentro el plugin de alarma. Revisa que el APK sea el nuevo.');
+  try {
+    await A.programar({ alarmas: [{ id: 1, cuando: Date.now() + 10000, clave: 'prueba|x|00:00', titulo: 'Prueba', texto: 'Si suena, funciona' }] });
+    alert('Listo. Bloquea la pantalla: en 10 segundos debe sonar.');
+  } catch (e) { alert('No se pudo: ' + (e?.message || e)); }
 }
 
 // diagnostico
@@ -689,6 +780,7 @@ async function diagnosticarAvisos() {
     try { s.push(`Alarmas exactas: ${(await LN.checkExactNotificationSetting()).exact_alarm}`); } catch (e) { s.push('Alarmas exactas: no disponible en este Android'); }
     try { s.push(`Avisos programados ahorita: ${(await LN.getPending()).notifications.length}`); } catch (e) { s.push('Avisos programados: error → ' + (e?.message || e)); }
   }
+  s.push(`Plugin de alarma: ${plugin('Alarma') ? 'encontrado' : 'NO encontrado'}`);
   s.push(`Último error al programar: ${ultimoErrorAvisos || 'ninguno'}`);
   $('diag-out').textContent = s.join('\n');
 }
@@ -700,13 +792,16 @@ document.querySelectorAll('#tabs [data-tab]').forEach(b => b.onclick = () => { t
 $('agregar').onclick = () => (tab === 'perfiles' ? formPerfil() : formMedicina());
 
 // td listo
+aplicarLetra();  // pongo el tamaño de letra que elegí
 guardar(); // arma las tomas de hoy y programa los avisos
 pintar();
 // cada minuto: si cambió el día armo las tomas nuevas, y si estoy viendo Hoy repinto para que atrasada se actualice solo
+setTimeout(revisarAlarma, 800);  // al abrir la app reviso si había una alarma sonando
+if (S.bienvenida) bienvenida();  // primera vez: pantalla de bienvenida
 setInterval(() => {
   if (S.ultimoDia !== hoyStr()) guardar();                       // cambió el día: armo las tomas nuevas
   if (tab === 'hoy' && $('form').hidden) { pintarSemana(); vistaHoy(); }
 }, 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { guardar(); pintar(); } }); // al volver a la app
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { guardar(); pintar(); revisarAlarma(); } }); // al volver a la app
 // Si toco una notificación, la app abre en Hoy.
 try { pluginAvisos()?.addListener('localNotificationActionPerformed', () => { tab = 'hoy'; fechaVista = hoyStr(); pintar(); }); } catch (e) { /* sin plugin: no pasa nada */ }
